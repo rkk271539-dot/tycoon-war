@@ -11,10 +11,10 @@ export function createInitialMacro() {
   return {
     rate: 0.0625,         // 6.25% policy repo rate
     inflation: 0.048,     // 4.8% CPI
-    gdpGrowth: 0.064,     // 6.4% GDP growth
-    liquidity: 64,        // 0..100 credit ease
-    mood: 0.22,           // -1..+1 risk appetite
-    monsoon: 0.15,        // -1..+1 monsoon quality
+    gdpGrowth: 0.058,     // 5.8% GDP growth
+    liquidity: 60,        // 0..100 credit ease
+    mood: 0.05,           // -1..+1 risk appetite (neutral start)
+    monsoon: 0.10,        // -1..+1 monsoon quality
     regime: 'Recovery',
     regimeDays: 0,
     taxIncomeRate: 0.12,

@@ -37,22 +37,25 @@ export function stepMarkets(state, rng) {
     c.fairValue = computeFairValue(c, m, sec);
     c.prevPrice = c.price;
 
-    // Sentiment amplifies deviations from fair value
-    const moodTarget = c.fairValue * (1 + m.mood * 0.14);
+    // Sentiment amplifies deviations from fair value slightly
+    const moodTarget = c.fairValue * (1 + m.mood * 0.10);
     const gap = (moodTarget - c.price) / Math.max(1, c.price);
-    const fairPull = clamp(gap * 0.08, -0.04, 0.04);
+    const fairPull = clamp(gap * 0.025, -0.012, 0.012);
 
-    // Order imbalance impact from today's trades (capped to keep markets stable)
+    // Order imbalance impact from today's trades (realistic depth dampening)
     const flow = state.orderFlow[c.sym] || 0;
-    const flowImpact = clamp(flow / Math.max(1e6, c.depth) * 0.035, -0.07, 0.07);
+    const flowImpact = clamp(flow / Math.max(6e6, c.depth * 2) * 0.012, -0.015, 0.015);
     state.orderFlow[c.sym] = 0;
 
     // News impact decays each day
-    const newsPush = clamp(c.newsImpact, -0.15, 0.15);
+    const newsPush = clamp(c.newsImpact, -0.10, 0.10);
     c.newsImpact *= 0.45;
 
-    const noise = (rng() - 0.5) * 0.024;
-    const totalPct = clamp(fairPull + flowImpact + newsPush + noise, -0.12, 0.12);
+    // Symmetric two-way daily volatility (-4% to +4% range)
+    const triNoise = (rng() + rng() - 1) * 0.042;
+    const secPush = ((sec?.momentum || 0) * 0.002);
+    const maxMove = Math.abs(newsPush) > 0.02 ? 0.10 : 0.048;
+    const totalPct = clamp(fairPull + flowImpact + newsPush + secPush + triNoise, -maxMove, maxMove);
 
     c.price = Math.max(8, c.price * (1 + totalPct));
     c.ch = ((c.price - c.prevPrice) / c.prevPrice) * 100;

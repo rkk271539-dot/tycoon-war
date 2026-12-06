@@ -23,7 +23,7 @@ import { stepAlliances, areAllied } from './social/alliances.js';
 import { stepPartnerships } from './social/partnerships.js';
 import { stepRumours } from './social/rumours.js';
 import { startMeeting, autoSettleMeeting } from './social/meetings.js';
-import { listNextBusiness, settleAuction } from './deals/auctions.js';
+import { listNextBusiness, advanceAuctionRound, settleAuction } from './deals/auctions.js';
 import { stepOffers } from './deals/offers.js';
 import { stepNPCs } from './world/npcs.js';
 import { refreshCityOpportunities } from './world/city.js';
@@ -83,10 +83,13 @@ export function stepDay(state, commandsRegistry, events) {
   stepPartnerships(state, rng);
   stepTaxesAndAudits(state, rng, newsSink);
 
-  // 7. Deals: auction deadlines & offer expiry
+  // 7. Deals: auction rounds (on days 1, 3, 5 like v1), deadlines & offer expiry
   for (const U of state.auctions.slice()) {
+    const elapsed = state.day - U.startDay;
     if (state.day >= U.expDay || CORE_IDS.some((k) => U.bids[k] >= U.spec.reserve)) {
       settleAuction(state, U.id, newsSink);
+    } else if ((elapsed === 1 || elapsed === 3 || elapsed === 5) && U.round < 3) {
+      advanceAuctionRound(state, U.id, newsSink);
     }
   }
   if (rng() < 0.08) {

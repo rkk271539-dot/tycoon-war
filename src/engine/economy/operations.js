@@ -65,35 +65,36 @@ export function stepBusinesses(state) {
 
   for (const b of state.businesses) {
     const secDemand = state.sectors[b.sector]?.demand || 1;
-    const compFactor = Math.max(0.75, 1 - Math.max(0, (sectorCounts[b.sector] || 1) - 1) * 0.06);
-    const mgrSkill = b.manager ? b.manager.skill : 0.62;
-    const mgrSpecialtyBoost = b.manager && b.manager.specialty === b.sector ? 0.08 : 0;
+    const compFactor = Math.max(0.80, 1 - Math.max(0, (sectorCounts[b.sector] || 1) - 1) * 0.05);
+    const mgrSkill = b.manager ? b.manager.skill : 0.72;
+    const mgrBoost = b.manager ? 1.18 + (b.manager.specialty === b.sector ? 0.14 : 0) : 1.0;
 
     let rawMultiplier = 1.0;
     if (b.mfg) {
-      rawMultiplier = 0.5;
+      rawMultiplier = 0.60;
       const supplierId = Object.keys(b.sh)
         .sort((a, c) => b.sh[c] - b.sh[a])
         .find((id) => state.actors[id]?.raw >= 1);
       if (supplierId) {
         state.actors[supplierId].raw -= 1;
-        rawMultiplier = 2.15;
+        rawMultiplier = 2.40;
       }
     }
 
     const owners = Object.keys(b.sh);
     const allianceSynergy = owners.some((x) => owners.some((y) => x !== y && areAllied(state, x, y))) ? 1.08 : 1.0;
-    const utilisation = clamp(secDemand * compFactor * (0.75 + mgrSkill * 0.35 + mgrSpecialtyBoost), 0.45, 1.35);
+    const utilisation = clamp(secDemand * compFactor * (0.72 + mgrSkill * 0.40) * mgrBoost, 0.55, 1.50);
 
-    const grossRevenue = b.v * 0.0014 * utilisation * rawMultiplier * allianceSynergy;
-    const mgrSalary = b.manager ? b.manager.salaryDaily : 15000;
-    const upkeep = b.v * 0.00012 + mgrSalary;
+    const baseYield = b.baseYield || 0.0015;
+    const grossRevenue = b.v * baseYield * utilisation * rawMultiplier * allianceSynergy;
+    const mgrSalary = b.manager ? Math.min(b.manager.salaryDaily, b.v * 0.00025) : 0;
+    const upkeep = b.v * 0.00014 + mgrSalary;
     const profit = grossRevenue - upkeep;
 
     b.dailyRevenue = grossRevenue;
     b.dailyProfit = profit;
     b.utilisation = utilisation;
-    b.v = Math.max(2e6, b.v * (1 + clamp((profit / b.v) * 0.22, -0.0004, 0.0006)));
+    b.v = Math.max(2e6, b.v * (1 + clamp((profit / b.v) * 0.10, -0.0002, 0.00025)));
 
     // Distribute daily profit/loss to shareholders
     for (const [id, share] of Object.entries(b.sh)) {

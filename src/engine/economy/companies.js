@@ -4,27 +4,46 @@
 
 import { clamp } from '../../util/math.js';
 import { COMPANIES_DATA } from '../../data/companies.js';
+import { SECTORS } from '../../data/sectors.js';
 import { getCalendarInfo } from '../../core/clock.js';
 
 export function createInitialCompanies() {
-  const list = COMPANIES_DATA.map((c) => {
-    const annualEarnings = Math.max(1e6, c.rev * c.margin - c.debt * 0.075);
+  // Neutral Day-1 macro baseline for calibrating shares so fairValue ≈ starting price (±12%)
+  const baseRate = 0.0625;
+  const baseMood = 0.05;
+
+  const list = COMPANIES_DATA.map((c, idx) => {
+    const spec = SECTORS[c.sector];
+    const basePE = spec ? spec.basePE : 16;
+    const riskPremium = 0.055 - baseMood * 0.022 + (1 - c.quality) * 0.025;
+    const reqRet = Math.max(0.05, baseRate + riskPremium);
+    const cappedGrowth = Math.min(c.growth * 0.65, reqRet - 0.022);
+    const estAnnualEarnings = Math.max(5e6, c.rev * c.margin - c.debt * (baseRate + 0.02));
+
+    // Blend Gordon + P/E value per ₹1 EPS, then choose shares so initial fairValue is within 0.89x..1.12x of c.price
+    const multPerEps = 0.6 / Math.max(0.022, reqRet - cappedGrowth) + 0.4 * basePE * (0.065 / baseRate);
+    // Alternate slight under/overvaluation at start so market isn't one-sided
+    const startOffset = 0.90 + ((idx * 7) % 11) * 0.022; // 0.90 .. 1.12
+    const targetFairPrice = c.price * startOffset;
+    const calibratedShares = Math.max(50000, Math.round((estAnnualEarnings * multPerEps) / targetFairPrice));
+    const eps = estAnnualEarnings / calibratedShares;
+
     return {
       sym: c.sym,
       name: c.name,
       sector: c.sector,
       price: c.price,
       prevPrice: c.price,
-      fairValue: c.price,
-      shares: c.shares,
+      fairValue: targetFairPrice,
+      shares: calibratedShares,
       rev: c.rev,
       margin: c.margin,
       debt: c.debt,
       growth: c.growth,
       quality: c.quality,
       depth: c.depth,
-      expectedEps: annualEarnings / c.shares,
-      lastActualEps: annualEarnings / c.shares,
+      expectedEps: eps,
+      lastActualEps: eps,
       lastSurprise: 0,
       ch: 0,           // daily % change (e.g. +2.4)
       trend: 0,        // smoothed trend

@@ -95,12 +95,17 @@ export function getTotalDebt(state, actorId) {
   return actor.loans.reduce((s, l) => s + l.remaining, 0);
 }
 
+export function getAuctionEscrowValue(state, actorId) {
+  return (state.auctions || []).reduce((s, u) => s + (u.bids?.[actorId] || 0), 0);
+}
+
 export function getStandaloneNetWorth(state, actorId) {
   const actor = state.actors[actorId];
   if (!actor) return 0;
   const rawVal = (actor.raw || 0) * 10000;
   return (
     actor.cash +
+    getAuctionEscrowValue(state, actorId) +
     getFDValue(state, actorId) +
     getStockPortfolioValue(state, actorId) +
     getFundPortfolioValue(state, actorId) +
@@ -136,12 +141,14 @@ export function getNetWorthBreakdown(state, actorId) {
   const businesses = getPrivateBusinessValue(state, actorId);
   const startups = getStartupStakeValue(state, actorId);
   const debt = getTotalDebt(state, actorId);
+  const escrow = getAuctionEscrowValue(state, actorId);
   const stakes = (actor.stakes || []).reduce((s, k) => {
     const tVal = Math.max(1e6, getStandaloneNetWorth(state, k.to));
     return s + (k.amt * tVal) / Math.max(1e6, k.base);
   }, 0);
   return {
     cash: actor.cash,
+    escrow,
     fds,
     stocks,
     funds,

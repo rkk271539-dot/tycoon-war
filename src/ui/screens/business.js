@@ -58,7 +58,7 @@ export function renderBusinessScreen(state, ui) {
                 ${activeAuction.spec.mfg ? '<span class="tag ac">MFG</span>' : ''}
                 <span class="tag">${activeAuction.spec.sector}</span>
               </div>
-              <span class="m mono" style="font-size:12px;">Ends D${activeAuction.expDay}</span>
+              <span class="m mono" style="font-size:12px;">Round ${activeAuction.round}/3 · Ends D${activeAuction.expDay}</span>
             </div>
             <div style="display:flex;justify-content:space-between;font-size:13px;">
               <span>Pooled Bids: <b class="mono">${fmt(state, total)}</b></span>
@@ -81,7 +81,10 @@ export function renderBusinessScreen(state, ui) {
               <button class="btn btn-sm" data-cmd='{"type":"AUCTION_BID","auctionId":${activeAuction.id},"amount":5000000}'>+5M</button>
               <button class="btn btn-sm" data-cmd='{"type":"AUCTION_BID","auctionId":${activeAuction.id},"amount":10000000}'>+10M</button>
               ${!dd ? `<button class="btn btn-sm secondary" data-cmd='{"type":"AUCTION_DD","auctionId":${activeAuction.id}}'>Due Diligence (300K)</button>` : ''}
-              <button class="btn btn-sm danger" data-cmd='{"type":"AUCTION_SETTLE","auctionId":${activeAuction.id}}'>Settle Now</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px;">
+              <button class="btn btn-sm active" data-cmd='{"type":"AUCTION_NEXT_ROUND","auctionId":${activeAuction.id}}' ${activeAuction.round >= 3 ? 'disabled' : ''}>NEXT ROUND (Rival Bids)</button>
+              <button class="btn btn-sm danger" data-cmd='{"type":"AUCTION_SETTLE","auctionId":${activeAuction.id}}'>FINISH NOW</button>
             </div>
           </div>
         `;

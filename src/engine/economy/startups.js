@@ -249,8 +249,8 @@ export function stepStartups(state, rng, events) {
     st.runwayMonths = Math.max(0, st.cash / Math.max(1e5, st.burnMonthly));
 
     // Valuation drift driven by PMF & sector
-    const growthDrift = (st.pmf - 0.45) * 0.012 + (secDemand - 1) * 0.004;
-    st.valuation = Math.max(1e6, st.valuation * (1 + growthDrift + (rng() - 0.49) * 0.02));
+    const growthDrift = (st.pmf - 0.50) * 0.0045 + (secDemand - 1) * 0.002;
+    st.valuation = Math.max(1e6, st.valuation * (1 + growthDrift + (rng() - 0.49) * 0.015));
 
     // Failure check: out of runway or poor PMF shock
     if (st.runwayMonths <= 0.3 && st.stageIdx < 4) {

@@ -26,6 +26,8 @@ function ensureAgentBrain(state, actorId) {
         grudges: {},
         gratitude: {}
       },
+      lastCourtedDay: {},
+      lastCourtAction: {},
       activePlan: null,
       goal: 'GROW_WEALTH',
       lastInspect: {
@@ -134,47 +136,53 @@ function buildCandidates(state, actorId, brain) {
     });
   }
 
-  // 4. Stock buys (fundamental fair-value + sector demand + skill accuracy!)
-  if (freeCash > 2e6) {
+  // 4. Stock buys (fundamental fair-value + sector demand + diversification caps)
+  const myNW = Math.max(1e6, getActorNetWorth(state, actorId));
+  const curStockVal = getStockPortfolioValue(state, actorId);
+  const maxStockAlloc = myNW * (0.28 + (traits.riskAppetite || 0.5) * 0.25);
+
+  if (freeCash > 2e6 && curStockVal < maxStockAlloc) {
     const analysisAccuracy = actorId === 'w' || actorId === 'v'
       ? (skills.analysis || 0.8)
       : 0.72;
     const scoredStocks = state.companies
       .map((c) => {
+        const heldVal = (actor.stocks[c.sym] || 0) * c.price;
+        if (heldVal >= myNW * 0.14) return { c, score: -1 };
         const upside = (c.fairValue - c.price) / Math.max(1, c.price);
-        const secBoost = ((state.sectors[c.sector]?.demand || 1) - 1) * 0.35;
-        const prefBoost = actor.expertiseSectors?.includes(c.sector) ? 0.06 : 0;
-        const score = upside * analysisAccuracy + secBoost + prefBoost + c.trend * 0.01;
+        const secBoost = ((state.sectors[c.sector]?.demand || 1) - 1) * 0.25;
+        const prefBoost = actor.expertiseSectors?.includes(c.sector) ? 0.04 : 0;
+        const score = upside * analysisAccuracy + secBoost + prefBoost + c.trend * 0.005;
         return { c, score };
       })
       .sort((a, b) => b.score - a.score);
 
     const best = scoredStocks[0];
-    if (best && best.score > 0.02) {
-      const budget = Math.min(freeCash * 0.25, 8e6);
-      const qty = Math.floor(budget / best.c.price);
+    if (best && best.score > 0.04) {
+      const room = Math.max(0, Math.min(freeCash * 0.18, maxStockAlloc - curStockVal, myNW * 0.10));
+      const qty = Math.floor(room / best.c.price);
       if (qty >= 10) {
         candidates.push({
           label: `Buy ${qty} ${best.c.sym} (upside ${(best.score * 100).toFixed(0)}%)`,
-          utility: 28 + best.score * 110 + (traits.greed || 0.5) * 10,
+          utility: 24 + Math.min(25, best.score * 65) + (traits.greed || 0.5) * 8,
           cmd: { type: 'STOCK_BUY', actor: actorId, sym: best.c.sym, qty }
         });
       }
     }
+  }
 
-    // Sell overvalued / weak stocks
-    for (const [sym, qty] of Object.entries(actor.stocks)) {
-      const c = state.companyMap[sym];
-      if (!c || qty <= 0) continue;
-      const overval = (c.price - c.fairValue) / Math.max(1, c.fairValue);
-      if (overval > 0.14 || c.trend < -2.0) {
-        candidates.push({
-          label: `Take profit / trim ${sym}`,
-          utility: 30 + Math.max(0, overval) * 90,
-          cmd: { type: 'STOCK_SELL', actor: actorId, sym, qty }
-        });
-        break;
-      }
+  // Sell overvalued / weak stocks
+  for (const [sym, qty] of Object.entries(actor.stocks)) {
+    const c = state.companyMap[sym];
+    if (!c || qty <= 0) continue;
+    const overval = (c.price - c.fairValue) / Math.max(1, c.fairValue);
+    if (overval > 0.12 || c.trend < -1.8) {
+      candidates.push({
+        label: `Take profit / trim ${sym}`,
+        utility: 28 + Math.max(0, overval) * 65,
+        cmd: { type: 'STOCK_SELL', actor: actorId, sym, qty: Math.ceil(qty * 0.5) }
+      });
+      break;
     }
   }
 
@@ -293,17 +301,24 @@ function buildCandidates(state, actorId, brain) {
     }
   }
 
-  // 11. Courting the wives & social strategy (AP-aware)
+  // 11. Courting the wives & social strategy (AP-aware + 4-day cooldown to prevent spam)
   if (actor.ap >= 1) {
     if (actorId === 'r') {
       const targetWife = brain.activePlan?.target || (getBond(state, 'r', 'w') < 65 ? 'w' : 'v');
-      const actionId = freeCash > 5e6 && getBond(state, 'r', targetWife) > 45 ? 'coinvest' : 'advice';
-      const isCourtPlan = brain.activePlan?.type === 'court_wife';
-      candidates.push({
-        label: `Court ${state.actors[targetWife].name} (${actionId})`,
-        utility: 22 + (isCourtPlan ? 22 : 0) + (actor.archetype === 'showman' ? 14 : 0),
-        cmd: { type: 'COURT_ACTION', actor: actorId, targetId: targetWife, actionId }
-      });
+      const daysSince = state.day - (brain.lastCourtedDay?.[targetWife] ?? -10);
+      if (daysSince >= 4) {
+        const lastAct = brain.lastCourtAction?.[targetWife];
+        const ladder = freeCash > 5e6 && getBond(state, 'r', targetWife) > 45
+          ? ['coinvest', 'advice', 'tip', 'lunch', 'intro']
+          : ['advice', 'lunch', 'tip', 'intro'];
+        const actionId = ladder.find((x) => x !== lastAct) || ladder[0];
+        const isCourtPlan = brain.activePlan?.type === 'court_wife';
+        candidates.push({
+          label: `Court ${state.actors[targetWife].name} (${actionId})`,
+          utility: 24 + (isCourtPlan ? 18 : 0) + (actor.archetype === 'showman' ? 12 : 0),
+          cmd: { type: 'COURT_ACTION', actor: actorId, targetId: targetWife, actionId }
+        });
+      }
 
       // Propose partnership with wife if eligible
       if (getBond(state, 'r', targetWife) >= 52 && getTrust(state, targetWife, 'r') >= 50 && freeCash > 5e6 && actor.ap >= 2) {
@@ -314,19 +329,19 @@ function buildCandidates(state, actorId, brain) {
         });
       }
 
-      // Low-impact rumour (only if dishonest archetype)
-      if (traits.honesty < 0.4 && actor.ap >= 1) {
+      // Low-impact rumour (only if dishonest archetype & max once every 8 days)
+      if (traits.honesty < 0.4 && actor.ap >= 1 && state.day - (brain.lastRumourDay ?? -10) >= 8) {
         const aud = getBond(state, 'r', 'w') > 30 ? 'w' : 'v';
         candidates.push({
           label: `Plant rumour about Player to ${state.actors[aud].name}`,
-          utility: 14 + (1 - traits.honesty) * 18,
+          utility: 12 + (1 - traits.honesty) * 14,
           cmd: { type: 'RUMOUR_SPREAD', actor: actorId, targetId: 'p', audienceId: aud }
         });
       }
     } else {
-      // Wives also network & build deals
+      // Wives also network & build deals (cooldown 5 days)
       const partnerTarget = actorId === 'w' ? 'p' : 'r';
-      if (freeCash > 5e6 && actor.ap >= 1) {
+      if (freeCash > 5e6 && actor.ap >= 1 && state.day - (brain.lastCourtedDay?.[partnerTarget] ?? -10) >= 5) {
         candidates.push({
           label: `Meet with ${state.actors[partnerTarget].name}`,
           utility: 18,
@@ -399,8 +414,18 @@ export function runAgentTurn(state, actorId, rng, dispatch) {
 
     if (chosen && chosen.cmd) {
       const res = dispatch(state, chosen.cmd);
-      if (res.ok && chosen.cmd.type === 'BIZ_FORCE_BUY') {
-        state.lastHostileDay = state.day;
+      if (res.ok) {
+        if (chosen.cmd.type === 'BIZ_FORCE_BUY') state.lastHostileDay = state.day;
+        if (chosen.cmd.type === 'COURT_ACTION') {
+          brain.lastCourtedDay[chosen.cmd.targetId] = state.day;
+          brain.lastCourtAction[chosen.cmd.targetId] = chosen.cmd.actionId;
+        }
+        if (chosen.cmd.type === 'MEET_PERSON') {
+          brain.lastCourtedDay[chosen.cmd.targetId] = state.day;
+        }
+        if (chosen.cmd.type === 'RUMOUR_SPREAD') {
+          brain.lastRumourDay = state.day;
+        }
       }
     }
   }

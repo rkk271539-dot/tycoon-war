@@ -10,6 +10,7 @@ export function renderReportsScreen(state) {
   const p = state.actors.p;
   const items = [
     ['Liquid Cash', bd.cash],
+    ...(bd.escrow > 0 ? [['Auction Bids (Escrow)', bd.escrow]] : []),
     ['Fixed Deposits (accrued)', bd.fds],
     ['Listed Stocks', bd.stocks],
     ['Index & Mutual Funds', bd.funds],

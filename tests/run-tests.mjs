@@ -114,19 +114,76 @@ test('Margin Call triggers forced liquidation when stock collateral collapses', 
   assert.ok(remainingMargin < 5e6, 'Margin call should liquidate collateral and reduce margin debt');
 });
 
-test('Auctions pool ownership accurately & refund failed auctions', () => {
+test('Auctions pool ownership accurately, run 3 AI rounds, conserve net worth, & refund failed auctions', () => {
   const cmds = buildGameCommands();
   const s = createNewWorld({ seed: 'auction-test' });
   const auc = s.auctions[0];
   assert.ok(auc);
   const cashBefore = s.actors.p.cash;
-  cmds.dispatch(s, { type: 'AUCTION_BID', actor: 'p', auctionId: auc.id, amount: 1e6 });
-  assert.equal(s.actors.p.cash, cashBefore - 1e6);
+  const nwBefore = getActorNetWorth(s, 'p');
 
-  // Settle immediately with insufficient reserve
-  auc.bids = { p: 1e6, w: 0, r: 0, v: 0 };
-  cmds.dispatch(s, { type: 'AUCTION_SETTLE', actor: 'p', auctionId: auc.id });
-  assert.equal(s.actors.p.cash, cashBefore, 'Failed auction must refund 100% of bid');
+  cmds.dispatch(s, { type: 'AUCTION_BID', actor: 'p', auctionId: auc.id, amount: 2e6 });
+  assert.equal(s.actors.p.cash, cashBefore - 2e6);
+  assert.equal(Math.round(getActorNetWorth(s, 'p')), Math.round(nwBefore), 'Auction escrow must preserve net worth');
+
+  // Next Round triggers AI rival/wife bidding
+  const roundRes = cmds.dispatch(s, { type: 'AUCTION_NEXT_ROUND', actor: 'p', auctionId: auc.id });
+  assert.ok(roundRes.ok);
+  assert.equal(auc.round, 1);
+  const aiTotal = auc.bids.w + auc.bids.r + auc.bids.v;
+  assert.ok(aiTotal > 0, 'Rival and wives should place bids in Next Round');
+
+  // Refund check when reserve is not met
+  const auc2 = s.auctions[1];
+  const pCash2 = s.actors.p.cash;
+  cmds.dispatch(s, { type: 'AUCTION_BID', actor: 'p', auctionId: auc2.id, amount: 1e6 });
+  auc2.round = 3; // simulate all rounds completed with insufficient bids
+  auc2.bids = { p: 1e6, w: 0, r: 0, v: 0 };
+  cmds.dispatch(s, { type: 'AUCTION_SETTLE', actor: 'p', auctionId: auc2.id });
+  assert.equal(s.actors.p.cash, pCash2, 'Failed auction must refund 100% of bid');
+});
+
+test('Stock market exhibits realistic two-way movement (-4% to +4% typical) & no runaway AI wealth', () => {
+  const cmds = buildGameCommands();
+  const s = createNewWorld({ seed: 'balance-check', difficulty: 'normal' });
+  const initR = getActorNetWorth(s, 'r');
+  let upMoves = 0;
+  let downMoves = 0;
+
+  for (let d = 0; d < 60 && !s.over; d++) {
+    if (s.meeting) s.meeting = null;
+    stepDay(s, cmds);
+    for (const c of s.companies) {
+      if (c.ch > 0) upMoves++;
+      else if (c.ch < 0) downMoves++;
+    }
+  }
+
+  assert.ok(upMoves > 200 && downMoves > 200, `Both up (${upMoves}) and down (${downMoves}) stock moves must occur`);
+  const endR = getActorNetWorth(s, 'r');
+  assert.ok(endR < initR * 2.5, `Rival net worth after 60 days (${(endR / 1e6).toFixed(1)}M) must not explode`);
+});
+
+test('Operating businesses generate positive daily cash flow even at small scale', () => {
+  const cmds = buildGameCommands();
+  const s = createNewWorld({ seed: 'biz-profit' });
+  s.businesses.push({
+    id: 999,
+    n: 'Chai Stall Chain',
+    sector: 'Retail',
+    v: 8e6,
+    baseYield: 0.0014,
+    capacity: 120,
+    mfg: false,
+    sh: { p: 1.0 },
+    manager: null,
+    dailyRevenue: 0,
+    dailyProfit: 0,
+    utilisation: 1
+  });
+  stepDay(s, cmds);
+  const biz = s.businesses.find((b) => b.id === 999);
+  assert.ok(biz.dailyProfit > 5000, `Small business should earn >₹5,000/day (got ${biz.dailyProfit.toFixed(0)})`);
 });
 
 test('Rumours stay weak signals (max <= 3 pts) & Courting obeys diminishing returns & step caps', () => {

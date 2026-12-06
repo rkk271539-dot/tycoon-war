@@ -16,7 +16,7 @@ import {
   declineWifePitch
 } from './economy/startups.js';
 import { buyRawMaterial, hireManager, expandBusinessCapex } from './economy/operations.js';
-import { placeAuctionBid, runAuctionDueDiligence, settleAuction } from './deals/auctions.js';
+import { placeAuctionBid, runAuctionDueDiligence, advanceAuctionRound, settleAuction } from './deals/auctions.js';
 import {
   buyBizShareBlock,
   sellBizShareBlock,
@@ -73,6 +73,7 @@ export function buildGameCommands() {
   // Operating Businesses & Auctions
   reg.register('AUCTION_BID', (s, c) => guardOverdrawn(s, c.actor) || placeAuctionBid(s, c.actor, c.auctionId, c.amount));
   reg.register('AUCTION_DD', (s, c) => runAuctionDueDiligence(s, c.actor, c.auctionId));
+  reg.register('AUCTION_NEXT_ROUND', (s, c, ctx) => advanceAuctionRound(s, c.auctionId, ctx?.events));
   reg.register('AUCTION_SETTLE', (s, c, ctx) => settleAuction(s, c.auctionId, ctx?.events));
   reg.register('BIZ_BUY_BLOCK', (s, c) => guardOverdrawn(s, c.actor) || buyBizShareBlock(s, c.actor, c.sellerId, c.bizId, false));
   reg.register('BIZ_FORCE_BUY', (s, c) => guardOverdrawn(s, c.actor) || buyBizShareBlock(s, c.actor, c.sellerId, c.bizId, true));
